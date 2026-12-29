@@ -166,6 +166,7 @@ export interface Settings {
   redeemValueMinor: number;
   diskWarnPct: number;
   tempWarnC: number;
+  theme: string;
 }
 
 export interface Product {

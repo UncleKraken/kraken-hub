@@ -29,6 +29,12 @@ export function Desk({ onSignedOut }: { onSignedOut: () => void }) {
     if (floor.state && !localStorage.getItem('kh.lang')) setLang(floor.state.settings.defaultLanguage);
   }, [floor.state]);
 
+  // Apply the venue-wide colour theme to every screen (festive themes included).
+  useEffect(() => {
+    const theme = floor.state?.settings.theme;
+    if (theme) document.documentElement.dataset.theme = theme;
+  }, [floor.state?.settings.theme]);
+
   if (!floor.state || !base) return <div className="auth">{floor.online ? t('common.loading') : t('error.network')}</div>;
 
   return (

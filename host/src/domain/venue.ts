@@ -62,6 +62,8 @@ export interface VenueSettings {
   diskWarnPct: number;
   /** A PC reporting a CPU/GPU temperature at or above this (°C) raises a hot-PC alert. */
   tempWarnC: number;
+  /** Venue-wide colour theme applied to every screen (deep-sea default; includes festive themes). */
+  theme: string;
 }
 
 export function readSettings(db: DB): VenueSettings {
@@ -78,6 +80,7 @@ export function readSettings(db: DB): VenueSettings {
     redeemValueMinor: Number(getSetting(db, 'redeem_value_minor') ?? '0'),
     diskWarnPct: Number(getSetting(db, 'disk_warn_pct') ?? '10'),
     tempWarnC: Number(getSetting(db, 'temp_warn_c') ?? '85'),
+    theme: getSetting(db, 'theme') ?? 'deep-sea',
   };
 }
 

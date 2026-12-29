@@ -1169,10 +1169,19 @@ function CurrencyDialog({ currency, base, onClose, onSave }: { currency: Currenc
 
 /* ---- Venue -------------------------------------------------------------------------------------- */
 
+const THEMES: { id: string; swatch: [string, string, string] }[] = [
+  { id: 'deep-sea', swatch: ['#101b24', '#1a2834', '#4cc4a9'] },
+  { id: 'midnight', swatch: ['#0a0e14', '#12181f', '#4cc4a9'] },
+  { id: 'daylight', swatch: ['#eef2f5', '#ffffff', '#1a9e82'] },
+  { id: 'christmas', swatch: ['#0c1d16', '#123a28', '#e5564a'] },
+  { id: 'gold', swatch: ['#0b0b0d', '#17171b', '#e8c15a'] },
+];
+
 function Venue({ data, reload }: { data: AdminLists; reload: () => Promise<unknown> }) {
   const save = useSave(reload);
   const base = baseOf(data);
   const s = data.settings;
+  const [theme, setTheme] = useState(s.theme);
   const [venueName, setVenueName] = useState(s.venueName);
   const [rounding, setRounding] = useState(s.cashRoundingMinor);
   const [fixWindow, setFixWindow] = useState(s.operatorFixWindowMinutes);
@@ -1189,6 +1198,32 @@ function Venue({ data, reload }: { data: AdminLists; reload: () => Promise<unkno
   return (
     <>
       <Head title={t('settings.venue')} intro={t('venue.intro')} />
+      <div className="settings-body" style={{ maxWidth: 560 }}>
+        <h3 className="section-title">{t('venue.theme')}</h3>
+        <p className="hint" style={{ marginTop: 2 }}>{t('venue.themeHint')}</p>
+        <div className="theme-grid">
+          {THEMES.map((th) => (
+            <button
+              key={th.id}
+              type="button"
+              className={`theme-card${theme === th.id ? ' on' : ''}`}
+              aria-pressed={theme === th.id}
+              onClick={async () => {
+                document.documentElement.dataset.theme = th.id; // instant preview on this screen
+                setTheme(th.id);
+                await save('admin.settings.update', { theme: th.id });
+              }}
+            >
+              <span className="theme-swatch">
+                <i style={{ background: th.swatch[0] }} />
+                <i style={{ background: th.swatch[1] }} />
+                <i style={{ background: th.swatch[2] }} />
+              </span>
+              {t(`theme.${th.id}`)}
+            </button>
+          ))}
+        </div>
+      </div>
       <form
         className="settings-body form-grid"
         style={{ maxWidth: 560 }}

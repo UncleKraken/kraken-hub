@@ -197,6 +197,7 @@ export const updateSettings = defineCommand({
     redeemValueMinor: z.number().int().min(0).max(100000).optional(),
     diskWarnPct: z.number().int().min(0).max(90).optional(),
     tempWarnC: z.number().int().min(40).max(110).optional(),
+    theme: z.enum(['deep-sea', 'midnight', 'daylight', 'christmas', 'gold']).optional(),
   }),
   handler(ctx, p) {
     const before = readSettings(ctx.db);
@@ -213,6 +214,7 @@ export const updateSettings = defineCommand({
       redeem_value_minor: p.redeemValueMinor?.toString(),
       disk_warn_pct: p.diskWarnPct?.toString(),
       temp_warn_c: p.tempWarnC?.toString(),
+      theme: p.theme,
     };
     for (const [k, v] of Object.entries(map)) if (v !== undefined) setSetting(ctx.db, k, v);
     ctx.audit({ action: 'settings.update', entity: 'settings', before, after: readSettings(ctx.db) });

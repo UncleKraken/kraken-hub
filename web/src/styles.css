@@ -591,3 +591,47 @@ button { cursor: pointer; }
 
 /* ---- Member wallet -------------------------------------------------------------------- */
 .wallet-chip { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--free); background: color-mix(in srgb, var(--free) 16%, transparent); }
+
+/* ===== Themes ======================================================================== */
+/* Each theme redefines the surface + ink tokens (and, where contrast needs it, the state
+   colours). The semantic state hues stay recognisable so operators aren't retrained. */
+
+:root[data-theme="midnight"] {
+  --deep: #0a0e14; --sea: #0d1117; --panel: #12181f; --raised: #1a222c;
+  --line: #27313d; --line-soft: #1b232c;
+  --ink: #e6edf3; --ink-2: #9aa7b4; --ink-3: #5f6b77;
+  color-scheme: dark;
+}
+
+:root[data-theme="daylight"] {
+  --deep: #e9eef2; --sea: #eef2f5; --panel: #ffffff; --raised: #f3f6f8;
+  --line: #d3dde4; --line-soft: #e4ebf0;
+  --ink: #15242e; --ink-2: #4a5a63; --ink-3: #7a8a92;
+  --free: #159e7f; --busy: #c2881c; --ending: #d55a3c; --paused: #7a67c7; --idle: #8a98a2;
+  --ok: var(--free); --danger: #d55a3c;
+  color-scheme: light;
+}
+
+:root[data-theme="christmas"] {
+  --deep: #0c1d16; --sea: #103024; --panel: #123a28; --raised: #17482f;
+  --line: #2b6043; --line-soft: #1b4631;
+  --ink: #f3f8f4; --ink-2: #bcd6c6; --ink-3: #7fa78d;
+  --free: #43cf90; --busy: #e8b43c; --ending: #e5564a; --paused: #d58fb0; --idle: #6f8f7c;
+  --ok: var(--free); --danger: #e5564a;
+  color-scheme: dark;
+}
+
+:root[data-theme="gold"] {
+  --deep: #0b0b0d; --sea: #111113; --panel: #17171b; --raised: #202027;
+  --line: #343440; --line-soft: #222228;
+  --ink: #f5f1e6; --ink-2: #c9c0a8; --ink-3: #8a8372;
+  --busy: #e8c15a; --paused: #c3a8e6; --idle: #7d7566;
+  color-scheme: dark;
+}
+
+/* Theme picker (Settings → Venue) */
+.theme-grid { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.theme-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--raised); color: var(--ink-2); font-weight: 600; font-size: 13px; min-width: 96px; }
+.theme-card.on { border-color: var(--free); color: var(--ink); box-shadow: inset 0 0 0 1px var(--free); }
+.theme-swatch { display: flex; border-radius: 6px; overflow: hidden; border: 1px solid var(--line-soft); }
+.theme-swatch i { width: 22px; height: 30px; display: block; }
