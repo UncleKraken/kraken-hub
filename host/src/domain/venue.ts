@@ -340,6 +340,8 @@ export interface LiveSessionView {
   usedMs: number;
   /** Postpaid hourly: what the time would cost if ended now (not yet on the tab). */
   pendingMinor: number;
+  /** The hourly rate currently in effect (after any happy-hour discount), for the live estimate. */
+  rateMinorPerHour: number;
   /** Prepaid: when time runs out. */
   endsAt: number | null;
   prepaidMinutes: number | null;
@@ -363,6 +365,7 @@ export function viewSession(db: DB, s: SessionRow, now: number): LiveSessionView
     startedAt: s.started_at,
     usedMs,
     pendingMinor,
+    rateMinorPerHour: last?.rateMinorPerHour ?? 0,
     endsAt: s.mode === 'prepaid' && s.prepaid_minutes != null ? s.started_at + s.prepaid_minutes * 60_000 : null,
     prepaidMinutes: s.prepaid_minutes,
   };

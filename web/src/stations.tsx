@@ -30,10 +30,8 @@ export function pendingEstimate(s: StationView, now: number, fetchedAt: number):
   const sess = s.session;
   if (!sess || sess.mode !== 'postpaid' || s.plan.config.kind !== 'hourly') return 0;
   if (sess.status !== 'active') return sess.pendingMinor;
-  const rates = s.plan.config.rates;
-  const keys = Object.keys(rates).map(Number).filter((n) => n <= sess.players).sort((a, b) => b - a);
-  const rate = rates[String(keys[0] ?? 1)] ?? rates['1'] ?? 0;
-  return sess.pendingMinor + Math.round((Math.max(0, now - fetchedAt) / 3_600_000) * rate);
+  // Extrapolate the ticking seconds at the rate in effect now (already happy-hour-adjusted server-side).
+  return sess.pendingMinor + Math.round((Math.max(0, now - fetchedAt) / 3_600_000) * sess.rateMinorPerHour);
 }
 
 /** Small line glyphs for station kinds; drawn, not emoji, so they stay crisp and quiet. */

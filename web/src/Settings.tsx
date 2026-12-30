@@ -4,7 +4,7 @@ import { clock, dateTime, money } from './format';
 import { setLang, t, useLang, type Lang } from './i18n';
 import { FloorPlanEditor } from './FloorEditor';
 import { ShiftKV } from './Shift';
-import type { AdminData, AdminLists, AdminReport, AuditEntry, Currency, PricePlanConfig, ShiftListItem, ShiftSummary, StationKind } from './types';
+import type { AdminData, AdminLists, AdminReport, AuditEntry, Currency, HappyHourWindow, PricePlanConfig, ShiftListItem, ShiftSummary, StationKind } from './types';
 import { Dialog, MoneyInput, useRun } from './ui';
 
 type Section = 'stations' | 'floorplan' | 'plans' | 'products' | 'bundles' | 'staff' | 'currencies' | 'venue' | 'reports' | 'shifts' | 'activity' | 'data';
@@ -480,6 +480,7 @@ function PlanDialog({
   const [byPlayers, setByPlayers] = useState(rates.length > 1);
   const [unit, setUnit] = useState(hourly?.billingUnitMinutes ?? 1);
   const [minimum, setMinimum] = useState(hourly?.minimumMinutes ?? 0);
+  const [windows, setWindows] = useState<HappyHourWindow[]>(hourly?.windows ?? []);
   const [price, setPrice] = useState(cfg?.kind === 'per_session' ? cfg.priceMinor : 0);
 
   const build = (active: boolean) => {
@@ -491,11 +492,13 @@ function PlanDialog({
             rates: Object.fromEntries((byPlayers ? rates : rates.slice(0, 1)).map(([n, r]) => [String(n), r])),
             billingUnitMinutes: unit,
             minimumMinutes: minimum,
+            windows: windows.filter((w) => w.days.length > 0),
           };
     return { id: plan?.id, name, config, active };
   };
   const setRate = (i: number, patch: Partial<{ n: number; r: number }>) =>
     setRates((rs) => rs.map((x, j) => (j === i ? [patch.n ?? x[0], patch.r ?? x[1]] : x)));
+  const setWin = (i: number, patch: Partial<HappyHourWindow>) => setWindows((ws) => ws.map((w, j) => (j === i ? { ...w, ...patch } : w)));
 
   return (
     <Dialog title={plan ? `${t('settings.edit')}: ${plan.name}` : t('plans.add')} onClose={onClose}>
@@ -587,6 +590,56 @@ function PlanDialog({
               </label>
             </div>
             <small className="hint">{t('plans.billingUnitHint')}</small>
+
+            <div className="field">
+              <span>{t('plans.happyHours')}</span>
+              <small className="hint">{t('plans.happyHoursHint')}</small>
+            </div>
+            {windows.map((w, i) => (
+              <div className="hh-window" key={i}>
+                <div className="hh-days">
+                  {[1, 2, 3, 4, 5, 6, 0].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      className={`hh-day${w.days.includes(d) ? ' on' : ''}`}
+                      aria-pressed={w.days.includes(d)}
+                      onClick={() => setWin(i, { days: w.days.includes(d) ? w.days.filter((x) => x !== d) : [...w.days, d].sort((a, b) => a - b) })}
+                    >
+                      {t(`day.${d}`)}
+                    </button>
+                  ))}
+                </div>
+                <div className="hh-row">
+                  <input className="input" type="time" value={w.start} onChange={(e) => setWin(i, { start: e.target.value })} aria-label={t('plans.from')} />
+                  <span>–</span>
+                  <input className="input" type="time" value={w.end} onChange={(e) => setWin(i, { end: e.target.value })} aria-label={t('plans.to')} />
+                  <span className="hh-pct">
+                    <input
+                      className="input"
+                      type="number"
+                      min={1}
+                      max={90}
+                      value={w.discountPct}
+                      onChange={(e) => setWin(i, { discountPct: Math.max(1, Math.min(90, Math.floor(Number(e.target.value) || 0))) })}
+                      aria-label={t('plans.discount')}
+                    />
+                    {t('plans.pctOff')}
+                  </span>
+                  <button type="button" className="btn btn-quiet" onClick={() => setWindows((ws) => ws.filter((_, j) => j !== i))} aria-label={t('settings.archive')}>
+                    ✕
+                  </button>
+                </div>
+              </div>
+            ))}
+            <button
+              type="button"
+              className="btn btn-quiet"
+              style={{ justifySelf: 'start' }}
+              onClick={() => setWindows((ws) => [...ws, { label: '', days: [1, 2, 3, 4, 5], start: '10:00', end: '14:00', discountPct: 30 }])}
+            >
+              + {t('plans.addWindow')}
+            </button>
           </>
         ) : (
           <label className="field">

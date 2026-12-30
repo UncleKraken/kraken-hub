@@ -20,8 +20,16 @@ export interface Currency {
   cashDenominations: number[];
 }
 
+export interface HappyHourWindow {
+  label: string;
+  days: number[]; // 0=Sun … 6=Sat
+  start: string; // "HH:MM"
+  end: string; // "HH:MM"
+  discountPct: number;
+}
+
 export type PricePlanConfig =
-  | { kind: 'hourly'; rates: Record<string, number>; billingUnitMinutes: number; minimumMinutes: number }
+  | { kind: 'hourly'; rates: Record<string, number>; billingUnitMinutes: number; minimumMinutes: number; windows?: HappyHourWindow[] }
   | { kind: 'per_session'; priceMinor: number };
 
 export interface SessionView {
@@ -34,6 +42,7 @@ export interface SessionView {
   startedAt: number;
   usedMs: number;
   pendingMinor: number;
+  rateMinorPerHour: number;
   endsAt: number | null;
   prepaidMinutes: number | null;
 }

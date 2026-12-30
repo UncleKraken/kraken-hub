@@ -635,3 +635,13 @@ button { cursor: pointer; }
 .theme-card.on { border-color: var(--free); color: var(--ink); box-shadow: inset 0 0 0 1px var(--free); }
 .theme-swatch { display: flex; border-radius: 6px; overflow: hidden; border: 1px solid var(--line-soft); }
 .theme-swatch i { width: 22px; height: 30px; display: block; }
+
+/* ---- Happy-hour windows (plan editor) ------------------------------------------------- */
+.hh-window { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line-soft); border-radius: var(--radius-m); background: var(--panel); }
+.hh-days { display: flex; flex-wrap: wrap; gap: 4px; }
+.hh-day { padding: 4px 8px; border-radius: var(--radius-s); border: 1px solid var(--line); background: var(--raised); color: var(--ink-2); font-size: 12px; font-weight: 600; }
+.hh-day.on { border-color: var(--free); color: var(--ink); background: color-mix(in srgb, var(--free) 18%, var(--raised)); }
+.hh-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hh-row input[type="time"] { width: auto; }
+.hh-pct { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); font-size: 13px; }
+.hh-pct input { width: 64px; }

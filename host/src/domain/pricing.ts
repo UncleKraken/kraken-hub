@@ -17,6 +17,23 @@ export const PricePlanConfig = z.discriminatedUnion('kind', [
     billingUnitMinutes: z.number().int().min(1).max(120).default(1),
     /** Minimum billed minutes for any session. */
     minimumMinutes: z.number().int().min(0).max(600).default(0),
+    /** Time-of-day discounts ("happy hours"). Each window takes a percent off the rate on its days,
+     *  in the venue's local time. Windows stay within one day (start < end); split across midnight
+     *  with two windows. Empty = always the base rate. */
+    windows: z
+      .array(
+        z
+          .object({
+            label: z.string().trim().max(40).default(''),
+            days: z.array(z.number().int().min(0).max(6)).min(1), // 0=Sun … 6=Sat
+            start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), // "HH:MM" local
+            end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+            discountPct: z.number().int().min(1).max(90),
+          })
+          .refine((w) => hhmmToMin(w.start) < hhmmToMin(w.end), { message: 'window start must be before end' }),
+      )
+      .max(12)
+      .default([]),
   }),
   z.object({
     kind: z.literal('per_session'),
@@ -25,14 +42,67 @@ export const PricePlanConfig = z.discriminatedUnion('kind', [
 ]);
 export type PricePlanConfig = z.infer<typeof PricePlanConfig>;
 
+type HourlyPlan = Extract<PricePlanConfig, { kind: 'hourly' }>;
+
 /** Rate for a player count: the exact key if set, else the highest defined count below it. */
-export function rateFor(plan: Extract<PricePlanConfig, { kind: 'hourly' }>, players: number): number {
+export function rateFor(plan: HourlyPlan, players: number): number {
   const counts = Object.keys(plan.rates)
     .map(Number)
     .filter((n) => n <= players)
     .sort((a, b) => b - a);
   const key = String(counts[0] ?? 1);
   return plan.rates[key] ?? plan.rates['1']!;
+}
+
+/** "HH:MM" to minutes from midnight. */
+function hhmmToMin(s: string): number {
+  const [h, m] = s.split(':').map(Number);
+  return h! * 60 + m!;
+}
+
+/** The happy-hour window active at `at` (venue local time), or null. First match wins. */
+function activeWindow(plan: HourlyPlan, at: number): HourlyPlan['windows'][number] | null {
+  const windows = plan.windows ?? [];
+  if (windows.length === 0) return null;
+  const d = new Date(at);
+  const dow = d.getDay();
+  const min = d.getHours() * 60 + d.getMinutes();
+  for (const w of windows) {
+    if (w.days.includes(dow) && min >= hhmmToMin(w.start) && min < hhmmToMin(w.end)) return w;
+  }
+  return null;
+}
+
+/** The hourly rate in effect at `at`, i.e. the base player-count rate less any active happy-hour. */
+export function effectiveRate(plan: HourlyPlan, players: number, at: number): number {
+  const base = rateFor(plan, players);
+  const w = activeWindow(plan, at);
+  return w ? Math.max(0, roundHalfAway((base * (100 - w.discountPct)) / 100)) : base;
+}
+
+/** Every moment in (from, to] where the effective rate changes — the edges of the happy-hour
+ *  windows on each local day in range. Used to split a running session so each part bills at its
+ *  own rate. Returns sorted, de-duplicated timestamps. */
+export function boundariesBetween(plan: HourlyPlan, from: number, to: number): number[] {
+  const windows = plan.windows ?? [];
+  if (windows.length === 0 || to <= from) return [];
+  const out: number[] = [];
+  const day = new Date(from);
+  day.setHours(0, 0, 0, 0);
+  for (let t = day.getTime(); t <= to; t += 86_400_000) {
+    const date = new Date(t);
+    const dow = date.getDay();
+    for (const w of windows) {
+      if (!w.days.includes(dow)) continue;
+      for (const hhmm of [w.start, w.end]) {
+        const edge = new Date(date);
+        edge.setHours(Math.floor(hhmmToMin(hhmm) / 60), hhmmToMin(hhmm) % 60, 0, 0);
+        const e = edge.getTime();
+        if (e > from && e <= to) out.push(e);
+      }
+    }
+  }
+  return [...new Set(out)].sort((a, b) => a - b);
 }
 
 export interface Segment {
@@ -76,7 +146,8 @@ export function priceTime(plan: Extract<PricePlanConfig, { kind: 'hourly' }>, se
   return { usedMs, billedMs, amountMinor: Math.max(0, roundHalfAway(exact)) };
 }
 
-/** Price of buying `minutes` of prepaid time at the given player count. */
-export function pricePrepaid(plan: Extract<PricePlanConfig, { kind: 'hourly' }>, minutes: number, players: number): number {
-  return roundHalfAway((minutes / 60) * rateFor(plan, players));
+/** Price of buying `minutes` of prepaid time at the given player count, at the rate in effect at
+ *  `at` (so a block bought during happy hour is cheaper for the whole block). */
+export function pricePrepaid(plan: HourlyPlan, minutes: number, players: number, at: number): number {
+  return roundHalfAway((minutes / 60) * effectiveRate(plan, players, at));
 }

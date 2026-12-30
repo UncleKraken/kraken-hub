@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { DB } from '../db/index.js';
-import { pricePrepaid, priceTime, PricePlanConfig, rateFor } from '../domain/pricing.js';
+import { boundariesBetween, effectiveRate, pricePrepaid, priceTime, PricePlanConfig } from '../domain/pricing.js';
 import {
   bundleAppliesTo,
   bundleOrThrow,
@@ -48,6 +49,47 @@ function openSegment(ctx: CommandContext, sessionId: string, players: number, ra
 }
 
 /**
+ * Splits a session's open segment at every happy-hour boundary up to `now`, so each stretch bills at
+ * the rate that was in effect then. The last slice stays open at the current rate. No-op unless the
+ * plan is hourly with windows and a boundary has passed. Returns true if it changed anything.
+ */
+function settleSegments(db: DB, newId: () => string, s: SessionRow, now: number): boolean {
+  const plan = PricePlanConfig.parse(JSON.parse(s.plan));
+  if (plan.kind !== 'hourly') return false;
+  const open = db
+    .prepare('SELECT id, players, started_at AS startedAt FROM session_segments WHERE session_id = ? AND ended_at IS NULL')
+    .get(s.id) as { id: string; players: number; startedAt: number } | undefined;
+  if (!open) return false;
+  const bs = boundariesBetween(plan, open.startedAt, now);
+  if (bs.length === 0) return false;
+  db.prepare('UPDATE session_segments SET ended_at = ? WHERE id = ?').run(bs[0], open.id);
+  for (let k = 0; k < bs.length; k++) {
+    const start = bs[k]!;
+    const end = k + 1 < bs.length ? bs[k + 1]! : null;
+    db.prepare('INSERT INTO session_segments (id, session_id, players, rate_minor_per_hour, started_at, ended_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+      newId(),
+      s.id,
+      open.players,
+      effectiveRate(plan, open.players, start),
+      start,
+      end,
+    );
+  }
+  return true;
+}
+
+/** Ticker job: keep every live postpaid session split at happy-hour boundaries so the running total
+ *  (and the eventual charge) reflects the current rate. Returns how many sessions changed. */
+export function settleActiveSessions(db: DB, now: number): number {
+  const rows = db.prepare("SELECT * FROM sessions WHERE status = 'active' AND mode = 'postpaid'").all() as SessionRow[];
+  let n = 0;
+  db.transaction(() => {
+    for (const s of rows) if (settleSegments(db, randomUUID, s, now)) n++;
+  })();
+  return n;
+}
+
+/**
  * Creates one session on `station` posting to `tab`, with its opening segment and any up-front
  * time charge (per-session price or prepaid block). Shared by single and group starts; `groupId`
  * ties a session to its group (null for a normal single session). Caller validates the station.
@@ -72,7 +114,7 @@ function createSession(
     )
     .run(sessionId, tabId, station.id, mode, JSON.stringify(plan.config), mode === 'prepaid' ? opts.prepaidMinutes! : null, ctx.now, ctx.actor.id, groupId, opts.bundle?.id ?? null);
 
-  const rate = plan.config.kind === 'hourly' ? rateFor(plan.config, opts.players) : 0;
+  const rate = plan.config.kind === 'hourly' ? effectiveRate(plan.config, opts.players, ctx.now) : 0;
   openSegment(ctx, sessionId, opts.players, rate);
 
   const playersTag = opts.players > 1 ? ` · ${opts.players}P` : '';
@@ -82,7 +124,7 @@ function createSession(
     // A bundle is a flat-priced prepaid package: charge its set price, not minutes × rate.
     postLedger(ctx, { tabId, kind: 'time', description: `${station.name} · ${opts.bundle.label}${playersTag}`, unitMinor: opts.bundle.priceMinor, amountMinor: opts.bundle.priceMinor, sessionId });
   } else if (mode === 'prepaid') {
-    const amount = pricePrepaid(plan.config, opts.prepaidMinutes!, opts.players);
+    const amount = pricePrepaid(plan.config, opts.prepaidMinutes!, opts.players, ctx.now);
     postLedger(ctx, { tabId, kind: 'time', description: `${station.name} · ${minutesLabel(opts.prepaidMinutes!)} prepaid${playersTag}`, unitMinor: amount, amountMinor: amount, sessionId });
   }
 
@@ -172,7 +214,7 @@ export const extendSession = defineCommand({
     const segs = segmentsOf(ctx.db, s.id);
     const players = segs[segs.length - 1]?.players ?? 1;
     const station = stationOrThrow(ctx.db, s.station_id);
-    const amount = pricePrepaid(plan, p.minutes, players);
+    const amount = pricePrepaid(plan, p.minutes, players, ctx.now);
     postLedger(ctx, {
       tabId: s.tab_id,
       kind: 'time',
@@ -201,12 +243,12 @@ export const setPlayers = defineCommand({
     if (before === p.players) return { ok: true };
     if (s.status === 'active') {
       closeOpenSegment(ctx, s.id);
-      openSegment(ctx, s.id, p.players, rateFor(plan, p.players));
+      openSegment(ctx, s.id, p.players, effectiveRate(plan, p.players, ctx.now));
     } else {
       // Paused: the new count applies from resume. Record it on a zero-length segment.
       ctx.db
         .prepare('INSERT INTO session_segments (id, session_id, players, rate_minor_per_hour, started_at, ended_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(ctx.id(), s.id, p.players, rateFor(plan, p.players), ctx.now, ctx.now);
+        .run(ctx.id(), s.id, p.players, effectiveRate(plan, p.players, ctx.now), ctx.now, ctx.now);
     }
     ctx.audit({ action: 'session.setPlayers', entity: 'session', entityId: s.id, before: { players: before }, after: { players: p.players } });
     return { ok: true };
@@ -222,6 +264,7 @@ export const pauseSession = defineCommand({
     if (s.mode !== 'postpaid') throw new AppError('error.pause_prepaid', 409);
     hourlyPlan(s);
     if (s.status === 'paused') return { ok: true };
+    settleSegments(ctx.db, () => ctx.id(), s, ctx.now);
     closeOpenSegment(ctx, s.id);
     ctx.db.prepare("UPDATE sessions SET status = 'paused' WHERE id = ?").run(s.id);
     ctx.audit({ action: 'session.pause', entity: 'session', entityId: s.id });
@@ -238,7 +281,10 @@ export const resumeSession = defineCommand({
     if (s.status === 'active') return { ok: true };
     const segs = segmentsOf(ctx.db, s.id);
     const last = segs[segs.length - 1];
-    openSegment(ctx, s.id, last?.players ?? 1, last?.rateMinorPerHour ?? 0);
+    const players = last?.players ?? 1;
+    const rplan = PricePlanConfig.parse(JSON.parse(s.plan));
+    const rate = rplan.kind === 'hourly' ? effectiveRate(rplan, players, ctx.now) : last?.rateMinorPerHour ?? 0;
+    openSegment(ctx, s.id, players, rate);
     ctx.db.prepare("UPDATE sessions SET status = 'active' WHERE id = ?").run(s.id);
     ctx.audit({ action: 'session.resume', entity: 'session', entityId: s.id });
     return { ok: true };
@@ -247,6 +293,7 @@ export const resumeSession = defineCommand({
 
 /** Ends a session and, for postpaid hourly time, posts the time charge to the tab. */
 export function finishSession(ctx: CommandContext, s: SessionRow, reason: string): number {
+  settleSegments(ctx.db, () => ctx.id(), s, ctx.now);
   closeOpenSegment(ctx, s.id);
   let charged = 0;
   const plan = PricePlanConfig.parse(JSON.parse(s.plan));
@@ -345,7 +392,10 @@ export const resumeInterrupted = defineCommand({
         if (s.status !== 'paused') continue;
         const segs = segmentsOf(ctx.db, s.id);
         const last = segs[segs.length - 1];
-        openSegment(ctx, s.id, last?.players ?? 1, last?.rateMinorPerHour ?? 0);
+        const players = last?.players ?? 1;
+        const rplan = PricePlanConfig.parse(JSON.parse(s.plan));
+        const rate = rplan.kind === 'hourly' ? effectiveRate(rplan, players, ctx.now) : last?.rateMinorPerHour ?? 0;
+        openSegment(ctx, s.id, players, rate);
         ctx.db.prepare("UPDATE sessions SET status = 'active' WHERE id = ?").run(s.id);
         ctx.audit({ action: 'session.resume', entity: 'session', entityId: s.id, after: { via: 'recovery' } });
         resumed++;

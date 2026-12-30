@@ -13,7 +13,7 @@ import { inventoryCommands } from './commands/inventory.js';
 import { bundleCommands } from './commands/bundles.js';
 import { memberCommands } from './commands/members.js';
 import { walletCommands } from './commands/wallet.js';
-import { expirePrepaidSessions, sessionCommands } from './commands/sessions.js';
+import { expirePrepaidSessions, sessionCommands, settleActiveSessions } from './commands/sessions.js';
 import { shiftCommands, summarizeShift } from './commands/shifts.js';
 import { tabCommands } from './commands/tabs.js';
 import { getSetting, setSetting, type DB } from './db/index.js';
@@ -150,8 +150,9 @@ export async function buildServer(opts: ServerOptions): Promise<{ app: FastifyIn
         recordAlive(db, clock()); // heartbeat, so the next startup can tell a clean restart from an outage
         const grace = readSettings(db).noShowGraceMinutes;
         const expired = expirePrepaidSessions(db, clock()) + expireGuestRequests(db, clock()) + expireNoShows(db, clock(), grace);
+        const reRated = settleActiveSessions(db, clock()); // split live sessions at happy-hour boundaries
         const devicesChanged = hub.tick();
-        if (expired > 0 || devicesChanged) {
+        if (expired > 0 || reRated > 0 || devicesChanged) {
           hub.pushAll();
           broadcast({ type: 'changed', command: 'tick', at: clock() });
         }
